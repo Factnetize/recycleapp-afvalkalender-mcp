@@ -1,0 +1,10 @@
+{
+  "postcode": "",
+  "city": "",
+  "street": "",
+  "house_number": "",
+  "language": "nl",
+  "lookahead_days": 90,
+  "lookback_days": 7,
+  "cache_ttl_seconds": 3600
+}
