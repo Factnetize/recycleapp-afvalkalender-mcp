@@ -1,6 +1,7 @@
 # Changelog
 
 ## 0.2.0
+- Config can also come from environment variables (postcode, city, street, house_number).
 - Server now starts without a config file and lists its tools; tool calls return a clear setup error (fixes registry inspection).
 - Much more detailed tool descriptions: purpose, when to use which tool, return structure, parameter semantics.
 - Read-only / idempotent tool annotations and titles.

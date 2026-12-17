@@ -167,3 +167,18 @@ def test_tool_catalogue_is_complete_and_read_only():
         assert len(t.description) > 150
         assert t.annotations.read_only_hint is True
         assert t.input_schema["additionalProperties"] is False
+
+
+def test_config_from_environment(tmp_path, monkeypatch):
+    for k, v in GOOD.items():
+        monkeypatch.setenv(k, v)
+    cfg = r.load_config(tmp_path / "missing.json")
+    assert cfg["street"] == "Veldstraat" and cfg["language"] == "nl"
+
+
+def test_env_incomplete_still_errors(tmp_path, monkeypatch):
+    for k in ("postcode", "city", "street", "house_number"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setenv("postcode", "9000")
+    with pytest.raises(r.ConfigError, match="not found"):
+        r.load_config(tmp_path / "missing.json")

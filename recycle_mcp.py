@@ -50,21 +50,41 @@ class ConfigError(ValueError):
 def load_config(path: Path) -> dict[str, Any]:
     """Read and validate the config file. Returns a normalised dict."""
     if not path.exists():
+        env_cfg = _config_from_env()
+        if env_cfg is not None:
+            return _normalise(env_cfg, "environment variables")
         raise ConfigError(
             f"Config file not found: {path}\n"
-            f"Create it with at minimum: postcode, city, street, house_number"
+            f"Create it with at minimum: postcode, city, street, house_number "
+            f"(or set the environment variables postcode, city, street, house_number)"
         )
 
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
     except json.JSONDecodeError as exc:
         raise ConfigError(f"Config file is not valid JSON: {exc}") from exc
+    return _normalise(raw, f"config file {path}")
 
+
+_ENV_KEYS = ("postcode", "city", "street", "house_number", "language",
+             "lookahead_days", "lookback_days", "cache_ttl_seconds")
+
+
+def _config_from_env() -> dict[str, Any] | None:
+    """Config from environment variables (handy for Docker), or None if the four
+    required ones (postcode, city, street, house_number) are not all set."""
+    raw = {k: os.environ[k] for k in _ENV_KEYS if os.environ.get(k)}
+    if all(raw.get(k) for k in ("postcode", "city", "street", "house_number")):
+        return raw
+    return None
+
+
+def _normalise(raw: dict[str, Any], source: str) -> dict[str, Any]:
     # Required fields
     missing = [k for k in ("postcode", "city", "street") if not raw.get(k)]
     if missing:
         raise ConfigError(
-            f"Config file {path} is missing required fields: {', '.join(missing)}"
+            f"Config from {source} is missing required fields: {', '.join(missing)}"
         )
 
     # Normalise / default

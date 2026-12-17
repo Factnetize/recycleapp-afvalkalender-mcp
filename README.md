@@ -45,12 +45,16 @@ Privacy by design: your address stays in a local `config.json`. It is **masked a
    Set `RECYCLE_CONFIG` to the full path of your `config.json` (or put it in `~/.config/recycle/config.json`).
 6. Restart Hermes. The tools `mcp_recycle_get_next_pickup`, `mcp_recycle_get_collections` and `mcp_recycle_get_config_summary` appear.
 
-## Docker
+## Docker (config via environment variables)
 
 ```bash
 docker build -t recycle-mcp .
 docker run -i --rm -v /path/to/config.json:/config/config.json recycle-mcp
+# or without a file:
+docker run -i --rm -e postcode=9000 -e city=Gent -e street=Veldstraat -e house_number=12A recycle-mcp
 ```
+
+If no config file exists, the server reads `postcode`, `city`, `street`, `house_number` (and optionally `language`, `lookahead_days`, `lookback_days`, `cache_ttl_seconds`) from environment variables.
 
 ## Development
 
