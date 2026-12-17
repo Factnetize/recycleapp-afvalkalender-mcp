@@ -339,17 +339,34 @@ def _mask_config(cfg: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+_READ_ONLY = types.ToolAnnotations(
+    readOnlyHint=True,
+    destructiveHint=False,
+    idempotentHint=True,
+    openWorldHint=True,
+)
+
+
 def _recycle_tools() -> list[types.Tool]:
-    """Tool catalogus, versie-onafhankelijk van de mcp runtime."""
+    """Tool catalogue, independent of the mcp runtime version."""
     return [
         types.Tool(
             name="get_collections",
+            title="List waste collections",
             description=(
-                "Return the full list of waste-collection dates for the "
-                "configured address (street/postcode/house_number from config). "
-                "Includes upcoming and recent past pickups, with fraction "
-                "(PMD, GFT, restafval, papier, ...), night flags, and any "
-                "exception/replacement notes."
+                "List the waste-collection dates (PMD, GFT, restafval, papier, glas, "
+                "night collections, ...) for the one Belgian address configured in the "
+                "server's local config file. Read-only: it only queries the public "
+                "RecycleApp.be API (results are cached for cache_ttl_seconds, default "
+                "1 hour) and never changes anything. "
+                "Use this for an overview or a calendar ('what is picked up this month?'). "
+                "For just the next pick-up, use get_next_pickup instead. "
+                "Returns JSON: {address: masked as [ADDRESS], count, items: [{date "
+                "(YYYY-MM-DD), fraction, is_night, is_cancelled, exception_reason, "
+                "replaces_date}], summary (readable text in the configured language)}. "
+                "Items are sorted by date. Cancelled pick-ups are left out unless "
+                "include_past is true. On failure it returns {error, tool, arguments} "
+                "with the address redacted."
             ),
             inputSchema={
                 "type": "object",
@@ -357,50 +374,83 @@ def _recycle_tools() -> list[types.Tool]:
                     "include_past": {
                         "type": "boolean",
                         "default": False,
-                        "description": "If true, include collections from the lookback window.",
+                        "description": (
+                            "If true, return everything in the cached window, including "
+                            "pick-ups of the last lookback_days (default 7) and cancelled "
+                            "ones, and ignore limit. If false (default), only upcoming, "
+                            "non-cancelled pick-ups."
+                        ),
                     },
                     "limit": {
                         "type": "integer",
                         "default": 20,
                         "minimum": 1,
                         "maximum": 100,
-                        "description": "Max number of upcoming items to return.",
+                        "description": (
+                            "Maximum number of upcoming items to return (1-100, default "
+                            "20). Only applies when include_past is false."
+                        ),
                     },
                 },
                 "additionalProperties": False,
             },
+            annotations=_READ_ONLY,
         ),
         types.Tool(
             name="get_next_pickup",
+            title="Get next waste pick-up",
             description=(
-                "Return the very next waste pickup for the configured address: "
-                "date, fraction (e.g. 'PMD', 'GFT', 'restafval'), whether it is a "
-                "night collection, and any exception reason. Ideal for the question "
-                "'wanneer wordt het vuilnis opgehaald?' or 'when is garbage day?'."
+                "Get the single next waste pick-up for the configured Belgian address. "
+                "Read-only, no side effects; uses the same hourly cache as "
+                "get_collections. "
+                "Use this for questions like 'when is garbage day?', 'wanneer wordt het "
+                "vuilnis opgehaald?' or a daily reminder job. For a full list, use "
+                "get_collections. "
+                "Returns JSON: {found: true, next: {date (YYYY-MM-DD), fraction (e.g. "
+                "PMD, GFT, restafval), is_night, is_cancelled, exception_reason, "
+                "replaces_date}, summary} or {found: false, message} when nothing is "
+                "scheduled within lookahead_days (default 90). Takes no parameters."
             ),
             inputSchema={
                 "type": "object",
                 "properties": {},
                 "additionalProperties": False,
             },
+            annotations=_READ_ONLY,
         ),
         types.Tool(
             name="get_config_summary",
+            title="Show server config and cache status",
             description=(
-                "Return the server configuration and cache status. Address fields "
-                "(postcode, city, street, house number) are always masked as "
-                "[ADDRESS] for privacy; language and look-ahead/back windows are shown."
+                "Diagnostics: show the active, non-sensitive server settings and the "
+                "cache state. Read-only and makes no network request. "
+                "Use it to check why results look wrong (language, lookahead_days, "
+                "lookback_days, cache_ttl_seconds, or an empty cache); do not use it to "
+                "get pick-up dates (use get_next_pickup or get_collections). "
+                "Returns JSON: {config: {postcode, city, street, house_number all "
+                "masked as [ADDRESS], language, lookahead_days, lookback_days, "
+                "cache_ttl_seconds}, cache_age_seconds (null if nothing fetched yet), "
+                "cache_size}. If the server has no valid config file, it returns an "
+                "error that explains how to create one. Takes no parameters."
             ),
             inputSchema={
                 "type": "object",
                 "properties": {},
                 "additionalProperties": False,
             },
+            annotations=_READ_ONLY,
         ),
     ]
 
 
-def build_server(cfg: dict[str, Any], client: RecycleClient) -> Server:
+def build_server(cfg: dict[str, Any] | None, client: RecycleClient | None,
+                 config_error: str | None = None) -> Server:
+    """Build the MCP server.
+
+    When the config file is missing or invalid, cfg and client are None: the server
+    still starts and lists its tools (so registries and clients can inspect it), and
+    every tool call returns the setup error instead of crashing the process.
+    """
     async def _list_tools(ctx, params) -> types.ListToolsResult:
         return types.ListToolsResult(tools=_recycle_tools())
 
@@ -408,6 +458,15 @@ def build_server(cfg: dict[str, Any], client: RecycleClient) -> Server:
         """Dispatch naar de RecycleClient; payload-logic identiek aan de 0.x-implementatie."""
         name = params.name
         arguments: dict[str, Any] = params.arguments or {}
+        if cfg is None or client is None:
+            text = json.dumps(
+                {"error": config_error or "Server is not configured.", "tool": name,
+                 "arguments": arguments},
+                ensure_ascii=False, indent=2,
+            )
+            return types.CallToolResult(
+                content=[types.TextContent(type="text", text=text)], isError=True
+            )
         try:
             if name == "get_collections":
                 include_past = bool(arguments.get("include_past", False))
@@ -476,12 +535,19 @@ def build_server(cfg: dict[str, Any], client: RecycleClient) -> Server:
 async def main() -> None:
     config_path = Path(os.environ.get("RECYCLE_CONFIG", DEFAULT_CONFIG_PATH))
     print(f"[recycle-mcp] loading config from {config_path}", file=sys.stderr)
-    cfg = load_config(config_path)
-    # Never log the address itself: stderr ends up in Hermes' mcp-stderr.log.
-    print(f"[recycle-mcp] config OK (lang={cfg['language']})", file=sys.stderr)
-
-    client = RecycleClient(cfg)
-    server = build_server(cfg, client)
+    cfg: dict[str, Any] | None = None
+    client: RecycleClient | None = None
+    config_error: str | None = None
+    try:
+        cfg = load_config(config_path)
+    except ConfigError as exc:
+        config_error = str(exc)
+        print(f"[recycle-mcp] not configured: {exc}", file=sys.stderr)
+    if cfg is not None:
+        # Never log the address itself: stderr ends up in Hermes' mcp-stderr.log.
+        print(f"[recycle-mcp] config OK (lang={cfg['language']})", file=sys.stderr)
+        client = RecycleClient(cfg)
+    server = build_server(cfg, client, config_error)
 
     async with stdio_server() as (read_stream, write_stream):
         await server.run(read_stream, write_stream, server.create_initialization_options())

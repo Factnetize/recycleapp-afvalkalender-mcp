@@ -2,9 +2,16 @@
 name = "recycleapp-afvalkalender-mcp"
 description = "Afvalkalender MCP server for Belgium (RecycleApp.be) with Telegram reminders via Hermes Agent"
 license = "MIT"
-version = "0.1.0"
+version = "0.2.0"
 requires-python = ">=3.14"
 dependencies = [
     "mcp==2.0.0",
     "requests>=2.32",
 ]
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

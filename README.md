@@ -45,6 +45,20 @@ Privacy by design: your address stays in a local `config.json`. It is **masked a
    Set `RECYCLE_CONFIG` to the full path of your `config.json` (or put it in `~/.config/recycle/config.json`).
 6. Restart Hermes. The tools `mcp_recycle_get_next_pickup`, `mcp_recycle_get_collections` and `mcp_recycle_get_config_summary` appear.
 
+## Docker
+
+```bash
+docker build -t recycle-mcp .
+docker run -i --rm -v /path/to/config.json:/config/config.json recycle-mcp
+```
+
+## Development
+
+```bash
+uv sync --group dev
+uv run pytest
+```
+
 ## Telegram reminder with a Hermes cron job
 
 1. Connect Hermes to Telegram (bot token and chat id go in your Hermes `.env`, never in this repo; see `.env.example`).
